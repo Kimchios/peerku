@@ -1,0 +1,15 @@
+# Pool of server codenames. Pick any free one for a new gateway node and set it as
+# NODE_CODENAME; the same name is used for the Erlang node (gateway@<name>), the
+# co-located edge-agent, log/metric labels and the Compose hostname.
+# Add your own: there is no required theme.
+[codenames]
+names = [
+  "atlas",    # gateway-atlas   (local stack, node 0)
+  "droplet",  # gateway-droplet (local stack, node 1)
+  "borg",
+  "helios",
+  "estuary",
+  "hyperion",
+  "mistral",
+  "tessera",
+]

@@ -1,0 +1,140 @@
+// Accounts, devices and authentication. Owns the `identity` Postgres schema.
+syntax = "proto3";
+
+package peerku.identity.v1;
+
+import "google/protobuf/timestamp.proto";
+
+service IdentityService {
+  // Creates an account together with its first device.
+  rpc RegisterAccount(RegisterAccountRequest) returns (RegisterAccountResponse);
+  // Step 1 of challenge-response login: issue a nonce for a device.
+  rpc BeginAuth(BeginAuthRequest) returns (BeginAuthResponse);
+  // Step 2: verify the signature, issue an opaque session token.
+  rpc FinishAuth(FinishAuthRequest) returns (FinishAuthResponse);
+  // Re-attach after a dropped connection using a previously issued token.
+  rpc ResumeSession(ResumeSessionRequest) returns (ResumeSessionResponse);
+  rpc ValidateSession(ValidateSessionRequest) returns (ValidateSessionResponse);
+  rpc RevokeSession(RevokeSessionRequest) returns (RevokeSessionResponse);
+  rpc LookupUser(LookupUserRequest) returns (LookupUserResponse);
+  rpc ListDevices(ListDevicesRequest) returns (ListDevicesResponse);
+  // Reserved for the multi-device linking flow; returns NOT_IMPLEMENTED in v1.
+  rpc AddDevice(AddDeviceRequest) returns (AddDeviceResponse);
+  rpc RemoveDevice(RemoveDeviceRequest) returns (RemoveDeviceResponse);
+  // Deletes the account, its devices and sessions. The username becomes free again.
+  rpc DeleteAccount(DeleteAccountRequest) returns (DeleteAccountResponse);
+}
+
+message Device {
+  string device_id = 1;
+  string user_id = 2;
+  string name = 3;
+  uint32 registration_id = 4;
+  bytes identity_key = 5;
+  google.protobuf.Timestamp created_at = 6;
+  google.protobuf.Timestamp last_seen_at = 7;
+}
+
+message RegisterAccountRequest {
+  // 3-32 characters of [a-z0-9_]; normalised to lower case by the client.
+  string username = 1;
+  string device_name = 2;
+  uint32 registration_id = 3;
+  // Public identity key of the first device.
+  bytes identity_key = 4;
+  // Signature by `identity_key` over the username, proving key possession.
+  bytes proof_of_possession = 5;
+}
+
+message RegisterAccountResponse {
+  string user_id = 1;
+  string device_id = 2;
+}
+
+message BeginAuthRequest {
+  string username = 1;
+  string device_id = 2;
+}
+
+message BeginAuthResponse {
+  string challenge_id = 1;
+  bytes nonce = 2;
+  google.protobuf.Timestamp expires_at = 3;
+}
+
+message FinishAuthRequest {
+  string challenge_id = 1;
+  bytes signature = 2;
+}
+
+message FinishAuthResponse {
+  string user_id = 1;
+  string device_id = 2;
+  // Opaque random token. Only its hash is stored.
+  string session_token = 3;
+  google.protobuf.Timestamp expires_at = 4;
+}
+
+message ResumeSessionRequest {
+  string session_token = 1;
+  string device_id = 2;
+}
+
+message ResumeSessionResponse {
+  string user_id = 1;
+  string device_id = 2;
+  google.protobuf.Timestamp expires_at = 3;
+}
+
+message ValidateSessionRequest {
+  string session_token = 1;
+}
+
+message ValidateSessionResponse {
+  string user_id = 1;
+  string device_id = 2;
+}
+
+message RevokeSessionRequest {
+  string session_token = 1;
+}
+
+message RevokeSessionResponse {}
+
+message LookupUserRequest {
+  // Look up by username, or by user_id when username is empty.
+  string username = 1;
+  string user_id = 2;
+}
+
+message LookupUserResponse {
+  string user_id = 1;
+  string username = 2;
+}
+
+message ListDevicesRequest {
+  string user_id = 1;
+}
+
+message ListDevicesResponse {
+  repeated Device devices = 1;
+}
+
+message AddDeviceRequest {
+  string user_id = 1;
+}
+
+message AddDeviceResponse {}
+
+message RemoveDeviceRequest {
+  string user_id = 1;
+  string device_id = 2;
+}
+
+message RemoveDeviceResponse {}
+
+message DeleteAccountRequest {
+  string user_id = 1;
+}
+
+message DeleteAccountResponse {}

@@ -1,0 +1,11 @@
+target/
+**/target/
+_build/
+**/_build/
+.git/
+.remember/
+.claude/
+infra/certs/out/
+infra/compose/data/
+infra/compose/.env
+**/erl_crash.dump

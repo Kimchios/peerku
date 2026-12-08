@@ -1,0 +1,94 @@
+// Gateway and edge-agent protocol, spoken over a Unix domain socket on the
+// same host. Framing is identical to the client wire protocol: a big-endian
+// u32 length followed by one protobuf message. Gateway to edge-agent carries
+// `GatewayFrame`; edge-agent to gateway carries `EdgeFrame`.
+//
+// The gateway owns connections and routing. The edge-agent owns everything
+// that needs the Rust gRPC services (mTLS, retries, connection pooling).
+syntax = "proto3";
+
+package peerku.edge.v1;
+
+import "google/protobuf/timestamp.proto";
+import "peerku/common/v1/common.proto";
+import "peerku/wire/v1/wire.proto";
+
+message GatewayFrame {
+  // Chosen by the gateway; echoed by the edge-agent in its reply.
+  uint64 correlation_id = 1;
+  // W3C trace context of the client request, so one trace spans gateway and services.
+  string traceparent = 2;
+  oneof body {
+    AuthBegin auth_begin = 10;
+    AuthFinish auth_finish = 11;
+    ResumeSession resume_session = 12;
+    // An authenticated client request to be handled by the backend services.
+    ForwardRequest forward = 13;
+    // Device lifecycle: lets the edge-agent drain the mailbox on connect.
+    DeviceConnected device_connected = 14;
+    DeviceDisconnected device_disconnected = 15;
+  }
+}
+
+message EdgeFrame {
+  uint64 correlation_id = 1;
+  oneof body {
+    AuthChallengeIssued auth_challenge = 10;
+    AuthOutcome auth_outcome = 11;
+    // Reply to a ForwardRequest.
+    peerku.wire.v1.ServerFrame response = 12;
+    // Unsolicited: a queued message to push to a connected device.
+    PushDelivery push = 13;
+    // Reply to the gateway when a request cannot be completed.
+    peerku.common.v1.Error error = 90;
+  }
+}
+
+message AuthBegin {
+  string username = 1;
+  string device_id = 2;
+}
+
+message AuthChallengeIssued {
+  string challenge_id = 1;
+  bytes nonce = 2;
+  google.protobuf.Timestamp expires_at = 3;
+}
+
+message AuthFinish {
+  string challenge_id = 1;
+  bytes signature = 2;
+}
+
+message ResumeSession {
+  string session_token = 1;
+  string device_id = 2;
+}
+
+message AuthOutcome {
+  bool ok = 1;
+  string user_id = 2;
+  string device_id = 3;
+  string session_token = 4;
+  google.protobuf.Timestamp session_expires_at = 5;
+}
+
+message ForwardRequest {
+  string user_id = 1;
+  string device_id = 2;
+  peerku.wire.v1.ClientFrame frame = 3;
+}
+
+message DeviceConnected {
+  string user_id = 1;
+  string device_id = 2;
+}
+
+message DeviceDisconnected {
+  string device_id = 1;
+}
+
+message PushDelivery {
+  string device_id = 1;
+  peerku.common.v1.Envelope envelope = 2;
+}
