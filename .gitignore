@@ -21,6 +21,11 @@ services/gateway/include/gen/*
 infra/certs/out/
 *.pem
 *.key
+*.crt
+*.csr
+*.srl
+# the gateway CA the client embeds (include_bytes!)
+!clients/peerku/ca/production.crt
 
 # --- Docker / local data ---
 infra/compose/data/
