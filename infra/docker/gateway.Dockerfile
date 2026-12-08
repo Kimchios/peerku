@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 # Builds the Erlang/OTP gateway release. Bases pinned by digest; Dependabot bumps them.
 #   docker build -f infra/docker/gateway.Dockerfile .
-FROM docker.io/library/erlang:29@sha256:a78e8a76fcd0618410c9b7590616c386d404278aa61d50b255f463912f2b80a5 AS build
+FROM docker.io/library/erlang:29@sha256:f495329a673a3d1a29b34f086afc71eb0188d32d0b4603af735a734206039616 AS build
 WORKDIR /src
 COPY proto ./proto
 COPY services/gateway ./services/gateway
