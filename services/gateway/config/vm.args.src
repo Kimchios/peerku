@@ -1,0 +1,8 @@
+## Node name is gateway@<codename>, e.g. gateway@atlas. NODE_CODENAME is required.
+-sname gateway@${NODE_CODENAME}
+-setcookie ${PEERKU_COOKIE}
+
+## Room for 100k connections (a process and a port each) without preallocating tables for millions.
++Q 262144
++P 1048576
++sbwt none

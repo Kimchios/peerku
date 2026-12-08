@@ -1,0 +1,30 @@
+[Unit]
+Description=Peerku public endpoint (HAProxy, TLS passed through to the gateways)
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+ContainerName=peerku-haproxy
+# pinned by digest; bump by hand (CONF.md, Operations)
+Image=docker.io/library/haproxy:3.2-alpine@sha256:7816a9801a6846b912bc37e48529808e2fa87c3c47992441940f68e393ebcfeb
+# host network: binds the public :7443 and reaches the gateways on the host loopback
+Network=host
+Volume=%h/apps/peerku/haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+ReadOnly=true
+Tmpfs=/tmp
+DropCapability=ALL
+NoNewPrivileges=true
+PodmanArgs=--memory 128m --pids-limit 128
+HealthCmd=pidof haproxy >/dev/null || exit 1
+HealthInterval=15s
+HealthRetries=4
+HealthStartPeriod=5s
+Notify=healthy
+LogDriver=journald
+
+[Service]
+Restart=always
+TimeoutStartSec=120
+
+[Install]
+WantedBy=default.target

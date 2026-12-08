@@ -1,0 +1,38 @@
+[Unit]
+Description=Peerku edge-agent on node droplet
+Wants=peerkuIdentity.service peerkuKeys.service peerkuConversations.service peerkuMessaging.service
+After=peerkuIdentity.service peerkuKeys.service peerkuConversations.service peerkuMessaging.service
+
+[Container]
+ContainerName=peerku-edge-droplet
+Image=localhost/peerku-edge-agent:live
+Pull=never
+Network=peerku.network
+NetworkAlias=edge-droplet
+UserNS=keep-id:uid=10001,gid=10001
+Environment=NODE_CODENAME=droplet PEERKU_EDGE_SOCKET=/run/peerku/edge.sock PEERKU_METRICS_ADDR=0.0.0.0:9105
+Environment=PEERKU_TLS_CERT=/certs/edge-agent/tls.crt PEERKU_TLS_KEY=/certs/edge-agent/tls.key PEERKU_TLS_CA=/certs/ca.crt
+Environment=PEERKU_LOG_FORMAT=json RUST_LOG=info
+Volume=%h/apps/peerku/tls/internal:/certs:ro
+# the Unix socket the gateway on this node connects to
+Volume=peerkuEdgeDroplet.volume:/run/peerku
+ReadOnly=true
+DropCapability=ALL
+NoNewPrivileges=true
+PodmanArgs=--memory 256m --pids-limit 256
+HealthCmd=/usr/local/bin/service healthcheck
+HealthInterval=10s
+HealthTimeout=5s
+HealthRetries=3
+HealthStartPeriod=5s
+Notify=healthy
+StopTimeout=15
+LogDriver=journald
+
+[Service]
+Restart=always
+RestartSec=3
+TimeoutStartSec=120
+
+[Install]
+WantedBy=default.target

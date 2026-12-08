@@ -1,0 +1,216 @@
+// Client to gateway wire protocol.
+//
+// Transport: TLS 1.3 over TCP. Every message is one frame:
+//
+//     +----------------------+---------------------------+
+//     | length: u32 big-endian | protobuf payload (length) |
+//     +----------------------+---------------------------+
+//
+// Client-to-server payloads are `ClientFrame`; server-to-client payloads are
+// `ServerFrame`. TLS protects the hop to the gateway only. Message content is
+// protected end to end by the Signal protocol and is opaque to the server.
+syntax = "proto3";
+
+package peerku.wire.v1;
+
+import "google/protobuf/timestamp.proto";
+import "peerku/common/v1/common.proto";
+
+// Bumped on incompatible changes. The gateway rejects unknown major versions.
+enum ProtocolVersion {
+  PROTOCOL_VERSION_UNSPECIFIED = 0;
+  PROTOCOL_VERSION_1 = 1;
+}
+
+message ClientFrame {
+  // Client-chosen; echoed in the matching ServerFrame.
+  uint64 request_id = 1;
+  oneof body {
+    // Session establishment (before authentication)
+    ClientHello hello = 10;
+    AuthResponse auth_response = 11;
+    ResumeSession resume = 12;
+    // Liveness
+    Ping ping = 13;
+    // Account creation; allowed before authentication.
+    RegisterAccount register_account = 14;
+    // Messaging (after authentication)
+    SendMessage send_message = 20;
+    AckMessages ack = 21;
+    // Keys
+    UploadPrekeys upload_prekeys = 30;
+    FetchPrekeyBundles fetch_prekey_bundles = 31;
+    // Conversations
+    OpenDirectConversation open_direct_conversation = 40;
+    ListConversations list_conversations = 41;
+    // Account
+    DeleteAccount delete_account = 50;
+  }
+}
+
+message ServerFrame {
+  // Echo of ClientFrame.request_id; 0 for unsolicited pushes.
+  uint64 request_id = 1;
+  oneof body {
+    ServerHello hello = 10;
+    AuthChallenge auth_challenge = 11;
+    AuthResult auth_result = 12;
+    Pong pong = 13;
+    RegisterResult register_result = 14;
+    SendResult send_result = 20;
+    Delivery delivery = 21;
+    AckResult ack_result = 22;
+    UploadPrekeysResult upload_prekeys_result = 30;
+    PrekeyBundles prekey_bundles = 31;
+    DirectConversation direct_conversation = 40;
+    Conversations conversations = 41;
+    AccountDeleted account_deleted = 50;
+    peerku.common.v1.Error error = 90;
+    Goodbye goodbye = 91;
+  }
+}
+
+// ---- session establishment -------------------------------------------------
+
+message ClientHello {
+  ProtocolVersion protocol_version = 1;
+  string username = 2;
+  string device_id = 3;
+  // Free text such as "peerku-cli 0.1.0"; for diagnostics only.
+  string client_agent = 4;
+}
+
+message ServerHello {
+  ProtocolVersion protocol_version = 1;
+  // Codename of the gateway node serving this connection, e.g. "atlas".
+  string node = 2;
+}
+
+message AuthChallenge {
+  string challenge_id = 1;
+  bytes nonce = 2;
+  google.protobuf.Timestamp expires_at = 3;
+}
+
+message AuthResponse {
+  string challenge_id = 1;
+  // Signature over a domain-separated transcript, made with the device identity key.
+  bytes signature = 2;
+}
+
+message AuthResult {
+  // Opaque; present on success. Usable once with ResumeSession after a reconnect.
+  string session_token = 1;
+  google.protobuf.Timestamp session_expires_at = 2;
+  string user_id = 3;
+}
+
+message ResumeSession {
+  string session_token = 1;
+  string device_id = 2;
+}
+
+message RegisterAccount {
+  // 3-32 characters of [a-z0-9_].
+  string username = 1;
+  string device_name = 2;
+  uint32 registration_id = 3;
+  // Ed25519 public identity key of the first device.
+  bytes identity_key = 4;
+  // Ed25519 signature over "peerku-register-v1" || 0x00 || username.
+  bytes proof_of_possession = 5;
+}
+
+message RegisterResult {
+  string user_id = 1;
+  string device_id = 2;
+}
+
+message Ping {}
+message Pong {}
+
+message Goodbye {
+  peerku.common.v1.ErrorCode reason = 1;
+}
+
+// ---- messaging ---------------------------------------------------------------
+
+message SendMessage {
+  string conversation_id = 1;
+  // UUID chosen by the sender; makes retries idempotent.
+  string client_message_id = 2;
+  // One ciphertext per recipient device (Signal-style fan-out on the client).
+  repeated peerku.common.v1.DeviceEnvelope envelopes = 3;
+}
+
+message SendResult {
+  string message_id = 1;
+  uint64 server_seq = 2;
+  google.protobuf.Timestamp server_time = 3;
+}
+
+message Delivery {
+  peerku.common.v1.Envelope envelope = 1;
+}
+
+message AckMessages {
+  repeated string message_ids = 1;
+}
+
+message AckResult {
+  uint32 acked = 1;
+}
+
+// ---- keys ----------------------------------------------------------------------
+
+message UploadPrekeys {
+  peerku.common.v1.SignedPrekey signed_prekey = 1;
+  repeated peerku.common.v1.OneTimePrekey one_time_prekeys = 2;
+}
+
+message UploadPrekeysResult {
+  // How many unused one-time prekeys the server now holds for this device.
+  uint32 one_time_prekeys_remaining = 1;
+}
+
+message FetchPrekeyBundles {
+  string user_id = 1;
+}
+
+message PrekeyBundles {
+  // One bundle per active device of the requested user.
+  repeated peerku.common.v1.PrekeyBundle bundles = 1;
+}
+
+// ---- account -------------------------------------------------------------
+
+message DeleteAccount {
+  // Must equal the logged in account's username, so a stray frame can't delete anything.
+  string confirm_username = 1;
+}
+
+message AccountDeleted {}
+
+// ---- conversations -----------------------------------------------------------
+
+message OpenDirectConversation {
+  string peer_username = 1;
+}
+
+message DirectConversation {
+  string conversation_id = 1;
+  string peer_user_id = 2;
+}
+
+message ListConversations {}
+
+message ConversationSummary {
+  string conversation_id = 1;
+  repeated string member_user_ids = 2;
+  // Same order as member_user_ids.
+  repeated string member_usernames = 3;
+}
+
+message Conversations {
+  repeated ConversationSummary conversations = 1;
+}

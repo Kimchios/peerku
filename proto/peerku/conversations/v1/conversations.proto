@@ -1,0 +1,106 @@
+// Conversation membership. Owns the `conversations` Postgres schema.
+// Direct (1:1) conversations work in v1; group RPCs are reserved.
+syntax = "proto3";
+
+package peerku.conversations.v1;
+
+import "google/protobuf/timestamp.proto";
+
+service ConversationsService {
+  // Get-or-create the single direct conversation between two users.
+  rpc GetOrCreateDirect(GetOrCreateDirectRequest) returns (GetOrCreateDirectResponse);
+  rpc GetConversation(GetConversationRequest) returns (GetConversationResponse);
+  rpc ListConversations(ListConversationsRequest) returns (ListConversationsResponse);
+  rpc ListMembers(ListMembersRequest) returns (ListMembersResponse);
+  rpc IsMember(IsMemberRequest) returns (IsMemberResponse);
+  // Removes a user from every conversation, when their account is deleted.
+  rpc LeaveAll(LeaveAllRequest) returns (LeaveAllResponse);
+  // Reserved for groups; return NOT_IMPLEMENTED in v1.
+  rpc CreateGroup(CreateGroupRequest) returns (CreateGroupResponse);
+  rpc AddMember(AddMemberRequest) returns (AddMemberResponse);
+  rpc RemoveMember(RemoveMemberRequest) returns (RemoveMemberResponse);
+}
+
+enum ConversationKind {
+  CONVERSATION_KIND_UNSPECIFIED = 0;
+  CONVERSATION_KIND_DIRECT = 1;
+  CONVERSATION_KIND_GROUP = 2;
+}
+
+message Conversation {
+  string conversation_id = 1;
+  ConversationKind kind = 2;
+  google.protobuf.Timestamp created_at = 3;
+  repeated string member_user_ids = 4;
+}
+
+message GetOrCreateDirectRequest {
+  string user_id = 1;
+  string peer_user_id = 2;
+}
+
+message GetOrCreateDirectResponse {
+  Conversation conversation = 1;
+}
+
+message GetConversationRequest {
+  string conversation_id = 1;
+}
+
+message GetConversationResponse {
+  Conversation conversation = 1;
+}
+
+message ListConversationsRequest {
+  string user_id = 1;
+}
+
+message ListConversationsResponse {
+  repeated Conversation conversations = 1;
+}
+
+message ListMembersRequest {
+  string conversation_id = 1;
+}
+
+message ListMembersResponse {
+  repeated string user_ids = 1;
+}
+
+message IsMemberRequest {
+  string conversation_id = 1;
+  string user_id = 2;
+}
+
+message IsMemberResponse {
+  bool is_member = 1;
+}
+
+message LeaveAllRequest {
+  string user_id = 1;
+}
+
+message LeaveAllResponse {}
+
+message CreateGroupRequest {
+  string creator_user_id = 1;
+  repeated string member_user_ids = 2;
+}
+
+message CreateGroupResponse {
+  Conversation conversation = 1;
+}
+
+message AddMemberRequest {
+  string conversation_id = 1;
+  string user_id = 2;
+}
+
+message AddMemberResponse {}
+
+message RemoveMemberRequest {
+  string conversation_id = 1;
+  string user_id = 2;
+}
+
+message RemoveMemberResponse {}

@@ -1,0 +1,35 @@
+[Unit]
+Description=Peerku PostgreSQL
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+ContainerName=peerku-postgres
+# pinned by digest; bump by hand (CONF.md, Operations)
+Image=docker.io/library/postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+Network=peerku.network
+NetworkAlias=postgres
+Volume=peerkuPgdata.volume:/var/lib/postgresql/data
+# the per service roles and schemas, made once when the volume is new (infra/postgres/init/00-roles.sh)
+Volume=%h/apps/peerku/postgres/initdb:/docker-entrypoint-initdb.d:ro
+# passwords on every connection, see deploy/postgres/pg_hba.conf
+Volume=%h/apps/peerku/postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+EnvironmentFile=%h/apps/peerku/env/postgres.env
+# small: Peerku stores keys, memberships and queued ciphertext only, and the server is shared with Keroku
+Exec=postgres -c shared_buffers=256MB -c effective_cache_size=768MB -c work_mem=8MB -c max_connections=100 -c hba_file=/etc/postgresql/pg_hba.conf
+ShmSize=256m
+NoNewPrivileges=true
+PodmanArgs=--memory 1g --pids-limit 256
+HealthCmd=pg_isready -U peerku_admin -d peerku
+HealthInterval=5s
+HealthRetries=12
+HealthStartPeriod=5s
+Notify=healthy
+LogDriver=journald
+
+[Service]
+Restart=always
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target

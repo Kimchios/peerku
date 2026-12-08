@@ -1,0 +1,10 @@
+[Unit]
+Description=Peerku nightly database backup
+Wants=peerkuPostgres.service
+After=peerkuPostgres.service
+OnFailure=peerkuAlert@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=%h/apps/backup/backup.sh
+TimeoutStartSec=1h

@@ -1,0 +1,3 @@
+[Network]
+# every Peerku container except HAProxy; names resolve like in Compose (identity, atlas, postgres)
+NetworkName=peerku

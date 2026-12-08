@@ -1,0 +1,41 @@
+[Unit]
+Description=Peerku gateway node droplet
+Wants=peerkuEdgeDroplet.service
+After=peerkuEdgeDroplet.service
+
+[Container]
+ContainerName=peerku-gateway-droplet
+Image=localhost/peerku-gateway:live
+Pull=never
+Network=peerku.network
+# the Erlang node is gateway@droplet; the other node finds it under this name
+HostName=droplet
+NetworkAlias=droplet
+UserNS=keep-id:uid=10001,gid=10001
+EnvironmentFile=%h/apps/peerku/env/cookie.env
+Environment=NODE_CODENAME=droplet PEERKU_CLUSTER_PEERS=gateway@atlas PEERKU_EDGE_SOCKET=/run/peerku/edge.sock
+Environment=PEERKU_TLS_CERT=/certs/tls.crt PEERKU_TLS_KEY=/certs/tls.key PEERKU_MAX_FRAME_BYTES=73728 OTEL_TRACES_EXPORTER=none
+Volume=%h/apps/peerku/tls/gateway:/certs:ro
+Volume=peerkuEdgeDroplet.volume:/run/peerku
+# HAProxy (host network) balances the public :7443 over the nodes and checks /healthz
+PublishPort=127.0.0.1:7452:7443
+PublishPort=127.0.0.1:7462:9100
+DropCapability=ALL
+NoNewPrivileges=true
+PodmanArgs=--memory 512m --pids-limit 1024
+HealthCmd=/opt/gateway/bin/gateway ping
+HealthInterval=10s
+HealthTimeout=5s
+HealthRetries=3
+HealthStartPeriod=10s
+Notify=healthy
+StopTimeout=20
+LogDriver=journald
+
+[Service]
+Restart=always
+RestartSec=3
+TimeoutStartSec=120
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,7 @@
+[Unit]
+Description=Tell the ops webhook that %i failed
+
+[Service]
+Type=oneshot
+ExecStart=%h/apps/backup/alert.sh %i
+TimeoutStartSec=30

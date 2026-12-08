@@ -1,0 +1,66 @@
+// Per-device mailboxes holding undelivered ciphertext. Owns the `messaging`
+// Postgres schema. Rows are deleted on ack and expire after 30 days.
+syntax = "proto3";
+
+package peerku.messaging.v1;
+
+import "google/protobuf/timestamp.proto";
+import "peerku/common/v1/common.proto";
+
+service MessagingService {
+  // Assign a sequence number and enqueue one mailbox row per recipient device.
+  // Idempotent on (sender device, client_message_id).
+  rpc SubmitMessage(SubmitMessageRequest) returns (SubmitMessageResponse);
+  // Page through undelivered messages for a device, oldest first.
+  rpc FetchPending(FetchPendingRequest) returns (FetchPendingResponse);
+  // Delete delivered messages from the mailbox.
+  rpc Ack(AckRequest) returns (AckResponse);
+  // Deletes everything queued for a device, when the device or its account is removed.
+  rpc PurgeDevice(PurgeDeviceRequest) returns (PurgeDeviceResponse);
+}
+
+message SubmitMessageRequest {
+  string sender_user_id = 1;
+  string sender_device_id = 2;
+  string conversation_id = 3;
+  string client_message_id = 4;
+  repeated peerku.common.v1.DeviceEnvelope envelopes = 5;
+}
+
+message SubmitMessageResponse {
+  string message_id = 1;
+  uint64 server_seq = 2;
+  google.protobuf.Timestamp server_time = 3;
+  // The stored envelopes, so the gateway can push to devices that are online
+  // without a second round trip. Offline devices pick them up from the mailbox.
+  repeated peerku.common.v1.Envelope deliveries = 4;
+}
+
+message FetchPendingRequest {
+  string device_id = 1;
+  // Exclusive cursor from a previous page; empty for the first page.
+  string after_message_id = 2;
+  uint32 limit = 3;
+}
+
+message FetchPendingResponse {
+  repeated peerku.common.v1.Envelope envelopes = 1;
+  bool has_more = 2;
+}
+
+message AckRequest {
+  string device_id = 1;
+  repeated string message_ids = 2;
+}
+
+message AckResponse {
+  uint32 deleted = 1;
+}
+
+message PurgeDeviceRequest {
+  string device_id = 1;
+}
+
+message PurgeDeviceResponse {
+  uint32 deleted = 1;
+}

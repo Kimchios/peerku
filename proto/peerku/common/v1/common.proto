@@ -1,0 +1,97 @@
+// Shared types used by every Peerku service and by the client wire protocol.
+//
+// Nothing in here is ever decrypted by the server: all `ciphertext` and key
+// fields are opaque bytes from the server's point of view.
+syntax = "proto3";
+
+package peerku.common.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// Machine-readable error codes shared by the wire protocol and internal gRPC.
+enum ErrorCode {
+  ERROR_CODE_UNSPECIFIED = 0;
+  ERROR_CODE_INVALID_ARGUMENT = 1;
+  ERROR_CODE_UNAUTHENTICATED = 2;
+  ERROR_CODE_PERMISSION_DENIED = 3;
+  ERROR_CODE_NOT_FOUND = 4;
+  ERROR_CODE_ALREADY_EXISTS = 5;
+  ERROR_CODE_RATE_LIMITED = 6;
+  ERROR_CODE_PAYLOAD_TOO_LARGE = 7;
+  ERROR_CODE_UNAVAILABLE = 8;
+  ERROR_CODE_INTERNAL = 9;
+  ERROR_CODE_PROTOCOL_VERSION_UNSUPPORTED = 10;
+  ERROR_CODE_NOT_IMPLEMENTED = 11;
+}
+
+message Error {
+  ErrorCode code = 1;
+  // Human-readable, safe to show to the user. Never contains secrets.
+  string message = 2;
+}
+
+// What kind of Signal-protocol message the ciphertext holds.
+enum EnvelopeType {
+  ENVELOPE_TYPE_UNSPECIFIED = 0;
+  // First message of a session; carries the X3DH prekey header.
+  ENVELOPE_TYPE_PREKEY_MESSAGE = 1;
+  // Ordinary Double Ratchet message.
+  ENVELOPE_TYPE_MESSAGE = 2;
+  // Reserved: sender identity is inside `sealed_sender`, not in the clear.
+  ENVELOPE_TYPE_SEALED_SENDER = 3;
+}
+
+// A message as stored in a device mailbox and delivered to a recipient device.
+message Envelope {
+  // Server-assigned, globally unique (UUID).
+  string message_id = 1;
+  // Client-chosen UUID; recipients de-duplicate on it (at-least-once delivery).
+  string client_message_id = 2;
+  string conversation_id = 3;
+  // Server-assigned, strictly increasing per conversation.
+  uint64 server_seq = 4;
+  google.protobuf.Timestamp server_time = 5;
+  string recipient_device_id = 6;
+  EnvelopeType type = 7;
+  // Opaque Double Ratchet / X3DH ciphertext.
+  bytes ciphertext = 8;
+  // Empty when `type` is SEALED_SENDER.
+  string sender_user_id = 9;
+  string sender_device_id = 10;
+  // Reserved for sealed sender; unused in v1 and must be empty.
+  bytes sealed_sender = 11;
+}
+
+// One per-recipient-device ciphertext produced by the sending client.
+message DeviceEnvelope {
+  string recipient_user_id = 1;
+  string recipient_device_id = 2;
+  EnvelopeType type = 3;
+  bytes ciphertext = 4;
+  // Reserved for sealed sender; unused in v1 and must be empty.
+  bytes sealed_sender = 5;
+}
+
+// Public X3DH key material. The server stores and relays these verbatim.
+message SignedPrekey {
+  uint32 key_id = 1;
+  bytes public_key = 2;
+  // Signature over `public_key` by the device identity key.
+  bytes signature = 3;
+}
+
+message OneTimePrekey {
+  uint32 key_id = 1;
+  bytes public_key = 2;
+}
+
+// Everything an initiator needs to start an X3DH session with one device.
+message PrekeyBundle {
+  string user_id = 1;
+  string device_id = 2;
+  uint32 registration_id = 3;
+  bytes identity_key = 4;
+  SignedPrekey signed_prekey = 5;
+  // Absent once the device has run out of one-time prekeys.
+  OneTimePrekey one_time_prekey = 6;
+}

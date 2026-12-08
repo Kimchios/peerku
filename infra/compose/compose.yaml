@@ -1,0 +1,212 @@
+# Local development stack: 2 gateway nodes (atlas, droplet), each with its own
+# edge-agent, plus the 4 Rust services and PostgreSQL.
+#
+#   just certs && just up          core stack
+#   just up-obs                    + Prometheus, Grafana, OpenTelemetry Collector
+name: peerku
+
+x-rust-service: &rust-service
+  restart: unless-stopped
+  volumes:
+    - ../certs/out:/certs:ro
+  networks: [default]
+
+x-rust-env: &rust-env
+  PEERKU_TLS_CA: /certs/ca.crt
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+  PEERKU_LOG_FORMAT: json
+  RUST_LOG: info
+
+x-gateway: &gateway
+  restart: unless-stopped
+  volumes:
+    - ../certs/out:/certs:ro
+
+x-gateway-env: &gateway-env
+  PEERKU_COOKIE: ${PEERKU_COOKIE}
+  PEERKU_TLS_CERT: /certs/gateway/tls.crt
+  PEERKU_TLS_KEY: /certs/gateway/tls.key
+  PEERKU_MAX_FRAME_BYTES: "73728"
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+  OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER:-none}
+  OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: peerku
+      POSTGRES_USER: peerku_admin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      PEERKU_IDENTITY_DB_PASSWORD: ${PEERKU_IDENTITY_DB_PASSWORD}
+      PEERKU_KEYS_DB_PASSWORD: ${PEERKU_KEYS_DB_PASSWORD}
+      PEERKU_CONVERSATIONS_DB_PASSWORD: ${PEERKU_CONVERSATIONS_DB_PASSWORD}
+      PEERKU_MESSAGING_DB_PASSWORD: ${PEERKU_MESSAGING_DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../postgres/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U peerku_admin -d peerku"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # ---- Rust gRPC services (mTLS) --------------------------------------------
+  identity:
+    <<: *rust-service
+    image: peerku/identity:dev
+    build: {context: ../.., dockerfile: infra/docker/rust.Dockerfile, target: identity}
+    environment:
+      <<: *rust-env
+      PEERKU_DATABASE_URL: postgres://identity_svc:${PEERKU_IDENTITY_DB_PASSWORD}@postgres:5432/peerku
+      PEERKU_GRPC_ADDR: 0.0.0.0:50051
+      PEERKU_METRICS_ADDR: 0.0.0.0:9101
+      PEERKU_TLS_CERT: /certs/identity/tls.crt
+      PEERKU_TLS_KEY: /certs/identity/tls.key
+    depends_on: {postgres: {condition: service_healthy}}
+
+  keys:
+    <<: *rust-service
+    image: peerku/keys:dev
+    build: {context: ../.., dockerfile: infra/docker/rust.Dockerfile, target: keys}
+    environment:
+      <<: *rust-env
+      PEERKU_DATABASE_URL: postgres://keys_svc:${PEERKU_KEYS_DB_PASSWORD}@postgres:5432/peerku
+      PEERKU_GRPC_ADDR: 0.0.0.0:50052
+      PEERKU_METRICS_ADDR: 0.0.0.0:9102
+      PEERKU_TLS_CERT: /certs/keys/tls.crt
+      PEERKU_TLS_KEY: /certs/keys/tls.key
+    depends_on: {postgres: {condition: service_healthy}}
+
+  conversations:
+    <<: *rust-service
+    image: peerku/conversations:dev
+    build: {context: ../.., dockerfile: infra/docker/rust.Dockerfile, target: conversations}
+    environment:
+      <<: *rust-env
+      PEERKU_DATABASE_URL: postgres://conversations_svc:${PEERKU_CONVERSATIONS_DB_PASSWORD}@postgres:5432/peerku
+      PEERKU_GRPC_ADDR: 0.0.0.0:50053
+      PEERKU_METRICS_ADDR: 0.0.0.0:9103
+      PEERKU_TLS_CERT: /certs/conversations/tls.crt
+      PEERKU_TLS_KEY: /certs/conversations/tls.key
+    depends_on: {postgres: {condition: service_healthy}}
+
+  messaging:
+    <<: *rust-service
+    image: peerku/messaging:dev
+    build: {context: ../.., dockerfile: infra/docker/rust.Dockerfile, target: messaging}
+    environment:
+      <<: *rust-env
+      PEERKU_DATABASE_URL: postgres://messaging_svc:${PEERKU_MESSAGING_DB_PASSWORD}@postgres:5432/peerku
+      PEERKU_GRPC_ADDR: 0.0.0.0:50054
+      PEERKU_METRICS_ADDR: 0.0.0.0:9104
+      PEERKU_TLS_CERT: /certs/messaging/tls.crt
+      PEERKU_TLS_KEY: /certs/messaging/tls.key
+    depends_on: {postgres: {condition: service_healthy}}
+
+  # ---- node "atlas": gateway + its edge-agent share a Unix socket volume ------
+  edge-atlas:
+    <<: *rust-service
+    image: peerku/edge-agent:dev
+    build: {context: ../.., dockerfile: infra/docker/rust.Dockerfile, target: edge-agent}
+    environment:
+      <<: *rust-env
+      NODE_CODENAME: atlas
+      PEERKU_EDGE_SOCKET: /run/peerku/edge.sock
+      PEERKU_METRICS_ADDR: 0.0.0.0:9105
+      PEERKU_TLS_CERT: /certs/edge-agent/tls.crt
+      PEERKU_TLS_KEY: /certs/edge-agent/tls.key
+    volumes:
+      - ../certs/out:/certs:ro
+      - edge-atlas:/run/peerku
+    depends_on: [identity, keys, conversations, messaging]
+
+  gateway-atlas:
+    <<: *gateway
+    image: peerku/gateway:dev
+    build: {context: ../.., dockerfile: infra/docker/gateway.Dockerfile}
+    hostname: atlas
+    networks: {default: {aliases: [atlas]}}
+    environment:
+      <<: *gateway-env
+      NODE_CODENAME: atlas
+      PEERKU_CLUSTER_PEERS: gateway@droplet
+      PEERKU_EDGE_SOCKET: /run/peerku/edge.sock
+      OTEL_SERVICE_NAME: gateway
+    volumes:
+      - ../certs/out:/certs:ro
+      - edge-atlas:/run/peerku
+    ports:
+      - "7443:7443"
+    depends_on: [edge-atlas]
+
+  # ---- node "droplet" ---------------------------------------------------------
+  edge-droplet:
+    <<: *rust-service
+    image: peerku/edge-agent:dev
+    environment:
+      <<: *rust-env
+      NODE_CODENAME: droplet
+      PEERKU_EDGE_SOCKET: /run/peerku/edge.sock
+      PEERKU_METRICS_ADDR: 0.0.0.0:9105
+      PEERKU_TLS_CERT: /certs/edge-agent/tls.crt
+      PEERKU_TLS_KEY: /certs/edge-agent/tls.key
+    volumes:
+      - ../certs/out:/certs:ro
+      - edge-droplet:/run/peerku
+    depends_on: [identity, keys, conversations, messaging, edge-atlas]
+
+  gateway-droplet:
+    <<: *gateway
+    image: peerku/gateway:dev
+    hostname: droplet
+    networks: {default: {aliases: [droplet]}}
+    environment:
+      <<: *gateway-env
+      NODE_CODENAME: droplet
+      PEERKU_CLUSTER_PEERS: gateway@atlas
+      PEERKU_EDGE_SOCKET: /run/peerku/edge.sock
+      OTEL_SERVICE_NAME: gateway
+    volumes:
+      - ../certs/out:/certs:ro
+      - edge-droplet:/run/peerku
+    ports:
+      - "7444:7443"
+    depends_on: [edge-droplet, gateway-atlas]
+
+  # ---- observability (profile: observability) ---------------------------------
+  otel-collector:
+    profiles: [observability]
+    image: otel/opentelemetry-collector-contrib:latest
+    command: ["--config=/etc/otel/config.yaml"]
+    volumes:
+      - ../observability/otel-collector.yaml:/etc/otel/config.yaml:ro
+
+  prometheus:
+    profiles: [observability]
+    image: prom/prometheus:latest
+    volumes:
+      - ../observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:9090:9090"
+
+  grafana:
+    profiles: [observability]
+    image: grafana/grafana:latest
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    volumes:
+      - ../observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on: [prometheus]
+
+volumes:
+  pgdata:
+  edge-atlas:
+  edge-droplet:

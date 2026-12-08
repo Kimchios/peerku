@@ -1,0 +1,38 @@
+[Unit]
+Description=Peerku messaging service
+Wants=peerkuPostgres.service
+After=peerkuPostgres.service
+
+[Container]
+ContainerName=peerku-messaging
+# deploy.sh builds this from the commit it was handed and retags it; nothing is pulled
+Image=localhost/peerku-messaging:live
+Pull=never
+Network=peerku.network
+NetworkAlias=messaging
+# uid 10001 in the image is peerku on the host, so the 600 keys under ~/apps/peerku/tls are readable
+UserNS=keep-id:uid=10001,gid=10001
+EnvironmentFile=%h/apps/peerku/env/messaging.env
+Environment=PEERKU_GRPC_ADDR=0.0.0.0:50054 PEERKU_METRICS_ADDR=0.0.0.0:9104 PEERKU_LOG_FORMAT=json RUST_LOG=info
+Environment=PEERKU_TLS_CERT=/certs/messaging/tls.crt PEERKU_TLS_KEY=/certs/messaging/tls.key PEERKU_TLS_CA=/certs/ca.crt
+Volume=%h/apps/peerku/tls/internal:/certs:ro
+ReadOnly=true
+DropCapability=ALL
+NoNewPrivileges=true
+PodmanArgs=--memory 256m --pids-limit 256
+HealthCmd=/usr/local/bin/service healthcheck
+HealthInterval=10s
+HealthTimeout=5s
+HealthRetries=3
+HealthStartPeriod=5s
+Notify=healthy
+StopTimeout=15
+LogDriver=journald
+
+[Service]
+Restart=always
+RestartSec=3
+TimeoutStartSec=120
+
+[Install]
+WantedBy=default.target

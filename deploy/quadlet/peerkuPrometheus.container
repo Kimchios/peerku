@@ -1,0 +1,25 @@
+[Unit]
+Description=Peerku Prometheus (loopback only, reach it with ssh -L 9390:127.0.0.1:9390)
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+ContainerName=peerku-prometheus
+# pinned by digest; bump by hand (CONF.md, Operations)
+Image=docker.io/prom/prometheus:v3.8.0@sha256:d936808bdea528155c0154a922cd42fd75716b8bb7ba302641350f9f3eaeba09
+Network=peerku.network
+NetworkAlias=prometheus
+Volume=%h/apps/peerku/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+Volume=peerkuPrometheus.volume:/prometheus
+Exec=--config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus --storage.tsdb.retention.time=15d
+PublishPort=127.0.0.1:9390:9090
+ReadOnly=true
+NoNewPrivileges=true
+PodmanArgs=--memory 512m --pids-limit 256
+LogDriver=journald
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

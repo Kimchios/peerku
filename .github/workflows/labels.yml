@@ -1,0 +1,29 @@
+# Every pull request needs at least one label saying what kind of change it is. The "label" job is a
+# required status check on main, so an unlabeled pull request cannot be merged.
+name: labels
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, labeled, unlabeled]
+
+permissions: {}
+
+concurrency:
+  group: labels-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  label:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - env:
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          allowed='["bug","enhancement","documentation","dependencies","ci","security","chore","accessibility"]'
+          if jq -e --argjson allowed "$allowed" 'any(.[]; . as $l | $allowed | index($l))' <<<"$LABELS" >/dev/null; then
+            exit 0
+          fi
+          echo "::error title=Missing label::Add one of: bug, enhancement, documentation, dependencies, ci, security, chore, accessibility."
+          exit 1

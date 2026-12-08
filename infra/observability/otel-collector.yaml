@@ -1,0 +1,22 @@
+# Receives OTLP traces from the gateway and the Rust services.
+# Spans are printed to the collector log; point an exporter at Tempo, Jaeger or
+# any OTLP backend to keep them (see docs/runbook/observability.md).
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+
+processors:
+  batch: {}
+
+exporters:
+  debug:
+    verbosity: basic
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [debug]

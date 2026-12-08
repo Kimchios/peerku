@@ -1,0 +1,26 @@
+[Unit]
+Description=Peerku Grafana (loopback only, reach it with ssh -L 3300:127.0.0.1:3300)
+Wants=peerkuPrometheus.service
+After=peerkuPrometheus.service
+
+[Container]
+ContainerName=peerku-grafana
+# pinned by digest; bump by hand (CONF.md, Operations)
+Image=docker.io/grafana/grafana:12.3.0@sha256:70d9599b186ce287be0d2c5ba9a78acb2e86c1a68c9c41449454d0fc3eeb84e8
+Network=peerku.network
+NetworkAlias=grafana
+EnvironmentFile=%h/apps/peerku/env/grafana.env
+Environment=GF_AUTH_ANONYMOUS_ENABLED=false GF_ANALYTICS_REPORTING_ENABLED=false GF_ANALYTICS_CHECK_FOR_UPDATES=false
+Volume=%h/apps/peerku/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+Volume=%h/apps/peerku/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+Volume=peerkuGrafana.volume:/var/lib/grafana
+PublishPort=127.0.0.1:3300:3000
+NoNewPrivileges=true
+PodmanArgs=--memory 512m --pids-limit 256
+LogDriver=journald
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

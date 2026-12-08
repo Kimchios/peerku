@@ -1,0 +1,11 @@
+[Unit]
+Description=Peerku nightly database backup
+
+[Timer]
+# 03:45 UTC: after Keroku's 03:15 backup, before unattended upgrades; a missed run starts at boot
+OnCalendar=*-*-* 03:45:00 UTC
+Persistent=true
+RandomizedDelaySec=5m
+
+[Install]
+WantedBy=timers.target

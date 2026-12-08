@@ -1,0 +1,64 @@
+// Signal-style prekey directory. Owns the `keys` Postgres schema.
+// The service stores public keys only and never sees private key material.
+syntax = "proto3";
+
+package peerku.keys.v1;
+
+import "peerku/common/v1/common.proto";
+
+service KeysService {
+  // Replace the signed prekey and top up one-time prekeys for a device.
+  rpc UploadPrekeys(UploadPrekeysRequest) returns (UploadPrekeysResponse);
+  // Returns one bundle per active device of a user, consuming one one-time
+  // prekey from each (atomically, `FOR UPDATE SKIP LOCKED`).
+  rpc FetchPrekeyBundles(FetchPrekeyBundlesRequest) returns (FetchPrekeyBundlesResponse);
+  rpc CountOneTimePrekeys(CountOneTimePrekeysRequest) returns (CountOneTimePrekeysResponse);
+  // Called when a device is removed.
+  rpc DeleteDeviceKeys(DeleteDeviceKeysRequest) returns (DeleteDeviceKeysResponse);
+}
+
+message UploadPrekeysRequest {
+  string user_id = 1;
+  string device_id = 2;
+  peerku.common.v1.SignedPrekey signed_prekey = 3;
+  repeated peerku.common.v1.OneTimePrekey one_time_prekeys = 4;
+}
+
+message UploadPrekeysResponse {
+  uint32 one_time_prekeys_remaining = 1;
+}
+
+// Identity facts about a device, owned by the identity service.
+message DeviceIdentity {
+  string device_id = 1;
+  uint32 registration_id = 2;
+  bytes identity_key = 3;
+}
+
+message FetchPrekeyBundlesRequest {
+  // The user whose devices are being contacted.
+  string target_user_id = 1;
+  // The authenticated requester, used for rate limiting.
+  string requester_user_id = 2;
+  // The target's active devices as reported by identity.ListDevices. The keys
+  // service owns only prekeys, so the caller supplies these.
+  repeated DeviceIdentity devices = 3;
+}
+
+message FetchPrekeyBundlesResponse {
+  repeated peerku.common.v1.PrekeyBundle bundles = 1;
+}
+
+message CountOneTimePrekeysRequest {
+  string device_id = 1;
+}
+
+message CountOneTimePrekeysResponse {
+  uint32 remaining = 1;
+}
+
+message DeleteDeviceKeysRequest {
+  string device_id = 1;
+}
+
+message DeleteDeviceKeysResponse {}

@@ -1,0 +1,14 @@
+{application, gateway, [
+    {description, "Peerku connection gateway and router"},
+    {vsn, "0.1.0"},
+    {registered, [gateway_sup, gateway_edge, gateway_cluster]},
+    {mod, {gateway_app, []}},
+    {applications, [
+        kernel, stdlib, sasl, ssl,
+        ranch, cowboy, telemetry, prometheus, prometheus_cowboy,
+        opentelemetry_api, opentelemetry, opentelemetry_exporter
+    ]},
+    {env, []},
+    {licenses, ["AGPL-3.0-only"]},
+    {links, [{"GitHub", "https://github.com/Kimchios/peerku"}]}
+]}.

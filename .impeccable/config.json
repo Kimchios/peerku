@@ -1,0 +1,26 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          "services/gateway/_build/default/lib/prometheus_httpd/priv/index.html"
+        ],
+        "createdAt": "2026-11-26T14:14:56.848Z",
+        "reason": "assistant: vendored third-party dependency page in git-ignored rebar3 _build dir, not Peerku UI"
+      },
+      {
+        "rule": "flat-type-hierarchy",
+        "value": "*",
+        "files": [
+          "services/gateway/_build/default/lib/prometheus_httpd/priv/index.html"
+        ],
+        "createdAt": "2026-11-26T14:14:56.872Z",
+        "reason": "assistant: vendored third-party dependency page in git-ignored rebar3 _build dir, not Peerku UI"
+      }
+    ]
+  }
+}

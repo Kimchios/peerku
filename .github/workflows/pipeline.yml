@@ -1,0 +1,161 @@
+# Every pull request and push runs the checks. A push to main then hands the commit to the server,
+# which builds the images from that exact source and rolls them out (deploy/deploy.sh).
+name: pipeline
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    # docs never reach an image, so a push that only changes .md files deploys nothing
+    paths-ignore: ["**/*.md"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pipeline-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  proto:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: scripts/retry.sh scripts/installBuf.sh
+      - run: cd proto && buf lint && buf format --diff --exit-code
+      - if: github.event_name == 'pull_request'
+        run: cd proto && buf breaking --against "../.git#branch=origin/${{ github.base_ref }},subdir=proto"
+
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 30
+    env:
+      TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/postgres
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/retry.sh sudo apt-get install -y --no-install-recommends protobuf-compiler libprotobuf-dev
+      # rustup on the runner reads rust-toolchain.toml and installs that exact version
+      - run: scripts/retry.sh rustup show active-toolchain
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: cargo-${{ runner.os }}-
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
+  gateway:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+        with:
+          version-file: .tool-versions
+          version-type: strict
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: services/gateway/_build
+          key: gateway-${{ hashFiles('services/gateway/rebar.lock', '.tool-versions') }}
+      - working-directory: services/gateway
+        run: |
+          ../../scripts/retry.sh rebar3 get-deps
+          rebar3 compile
+          rebar3 xref
+          rebar3 eunit
+
+  compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cp infra/compose/.env.example infra/compose/.env
+      - run: docker compose -f infra/compose/compose.yaml config --quiet
+
+  # the one required status check: green only when every check above is
+  check:
+    if: always()
+    needs: [proto, rust, gateway, compose]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: jq -e 'all(.[]; . == "success")' <<<"$RESULTS" >/dev/null || { echo "::error::a check failed: $RESULTS"; exit 1; }
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment:
+      name: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: deploy
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          umask 077
+          printf '%s\n' "$SSH_KEY" > "$RUNNER_TEMP/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$RUNNER_TEMP/knownHosts"
+          # the commit's own time, which deploy.sh compares so an old commit can never replace a newer one
+          at="$(git log -1 --format=%ct)"
+          script="$(sha256sum deploy/deploy.sh | cut -d' ' -f1)"
+          # The server's forced command ignores what we ask to run beyond "<sha> <time> <script sha256>"
+          # and reads the source tarball on stdin. Exit 255 is ssh failing to connect, so only that is retried.
+          for attempt in 1 2 3; do
+            code=0
+            git archive --format=tar.gz "$GITHUB_SHA" | ssh -i "$RUNNER_TEMP/key" -o IdentitiesOnly=yes -o BatchMode=yes \
+              -o UserKnownHostsFile="$RUNNER_TEMP/knownHosts" -o StrictHostKeyChecking=yes \
+              -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=8 \
+              "$HOST" "$GITHUB_SHA $at $script" || code=$?
+            [ "$code" = 3 ] && echo "::error title=deploy.sh differs::Install deploy/deploy.sh on the server (CONF.md, Operations), then rerun."
+            [ "$code" = 4 ] && echo "::error title=older than production::This commit is older than what runs, so the server refused it. Roll back by hand."
+            [ "$code" = 255 ] && [ "$attempt" != 3 ] || exit "$code"
+            echo "ssh could not connect, retrying in 20s"
+            sleep 20
+          done
+      - name: forget key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/key" "$RUNNER_TEMP/knownHosts"
