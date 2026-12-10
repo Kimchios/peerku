@@ -56,7 +56,7 @@ opentelemetry = "0.33"
 opentelemetry_sdk = { version = "0.33", features = ["rt-tokio"] }
 opentelemetry-otlp = { version = "0.33", features = ["grpc-tonic"] }
 metrics = "0.24"
-metrics-exporter-prometheus = { version = "0.18", default-features = false, features = ["http-listener"] }
+metrics-exporter-prometheus = { version = "0.19", default-features = false, features = ["http-listener"] }
 
 # misc
 anyhow = "1"
@@ -75,7 +75,7 @@ chacha20poly1305 = "0.10"
 rand_core = { version = "0.6", features = ["getrandom"] }
 serde_json = "1"
 hex = "0.4"
-base64 = "0.22"
+base64 = "0.23"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
